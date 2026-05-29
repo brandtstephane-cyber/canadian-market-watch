@@ -121,10 +121,19 @@ export default async function handler(req, res) {
       ? `Cherche UNIQUEMENT les produits lancés APRÈS le ${lastDate}. Exclus : ${seenTitles.slice(0, 15).join(", ")}.`
       : "Priorité aux lancements 2025-2026.";
 
-    // 2. Recherche web sur les sources spécialisées
+    // 2. Recherche web sur les sources spécialisées + sources perso
+    const customSources = (req.body?.custom_sources || [])
+      .filter(s => typeof s === "string" && s.startsWith("http"))
+      .map(s => {
+        try { return `site:${new URL(s).hostname} nouveauté 2026`; } catch { return null; }
+      })
+      .filter(Boolean);
+
+    const allSources = [...SOURCES, ...customSources];
+
     let webContext = "";
     if (serperKey) {
-      const results = await Promise.all(SOURCES.map(q => serperSearch(q, serperKey)));
+      const results = await Promise.all(allSources.map(q => serperSearch(q, serperKey)));
       webContext = results.flat()
         .slice(0, 20) // Max 20 résultats
         .map(i => `- ${i.title}: ${(i.snippet||"").substring(0, 120)}`) // Pas d URL, pas de guillemets
