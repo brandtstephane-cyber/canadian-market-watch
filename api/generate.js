@@ -91,6 +91,53 @@ const SOURCES = [
 ];
 
 // ── Handler principal ──────────────────────
+/* Le modele ecrit parfois un JSON legerement casse : virgule en trop,
+   guillemet oublie dans une description, caractere de controle. Plutot que de
+   tout perdre, on repare ce qui se repare, puis on recupere les produits un par
+   un en ignorant ceux qui restent illisibles. */
+function lireEdition(brut) {
+  const debut = brut.indexOf("{"), fin = brut.lastIndexOf("}");
+  if (debut === -1 || fin === -1) return null;
+  const bloc = brut.substring(debut, fin + 1);
+
+  try { return JSON.parse(bloc); } catch {}
+
+  const nettoye = bloc
+    .replace(/[\u0000-\u001f]+/g, " ")   // caracteres de controle
+    .replace(/,\s*([}\]])/g, "$1");       // virgule avant une fermeture
+  try { return JSON.parse(nettoye); } catch {}
+
+  // Dernier recours : extraire les objets du tableau "produits" un par un.
+  const i = nettoye.indexOf('"produits"');
+  if (i === -1) return null;
+  const crochet = nettoye.indexOf("[", i);
+  if (crochet === -1) return null;
+
+  const produits = [];
+  let profondeur = 0, depart = -1, dansTexte = false, echappe = false;
+  for (let k = crochet; k < nettoye.length; k++) {
+    const c = nettoye[k];
+    if (dansTexte) {
+      if (echappe) echappe = false;
+      else if (c === "\\") echappe = true;
+      else if (c === '"') dansTexte = false;
+      continue;
+    }
+    if (c === '"') { dansTexte = true; continue; }
+    if (c === "{") { if (profondeur === 0) depart = k; profondeur++; continue; }
+    if (c === "}") {
+      profondeur--;
+      if (profondeur === 0 && depart !== -1) {
+        try { produits.push(JSON.parse(nettoye.substring(depart, k + 1))); } catch {}
+        depart = -1;
+      }
+      continue;
+    }
+    if (c === "]" && profondeur === 0) break;
+  }
+  return produits.length ? { produits } : null;
+}
+
 export default async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
@@ -158,7 +205,7 @@ RÈGLES STRICTES — RESPECTE-LES ABSOLUMENT :
 - Il vaut mieux retourner 5 vrais produits que 20 inventés
 - Chaque produit doit être trouvable en ligne avec son vrai nom de marque
 
-Réponds UNIQUEMENT avec du JSON valide, sans backticks :
+Réponds UNIQUEMENT avec du JSON valide, sans backticks. Dans les textes, n emploie ni guillemets doubles ni retours a la ligne :
 {"edition":"${today}","produits":[{"titre":"Nom","marque":"Marque","pays":"Canada ou USA","categorie":"boissons","date_lancement":"mois 2026","description":"2-3 phrases en français","interet":"1 phrase pour Genève/Vevey","source":"nom site"}]}`;
 
     /* Le modele cherche lui-meme sur le web. Sans cela il ne dispose que
@@ -185,18 +232,19 @@ Réponds UNIQUEMENT avec du JSON valide, sans backticks :
       messages.push({ role: "assistant", content: claudeData.content });
     }
 
-    // 4. Parser le JSON retourné par Claude
-    let parsedEdition = {}, products = [];
-    try {
-      const raw = (claudeData.content || []).filter(b => b.type === "text").map(b => b.text).join("").trim().replace(/```json|```/g, "").trim();
-      const start = raw.indexOf("{"), end = raw.lastIndexOf("}");
-      if (start !== -1 && end !== -1) {
-        parsedEdition = JSON.parse(raw.substring(start, end + 1));
-        products = parsedEdition.produits || [];
-      }
-    } catch(e) {
-      return res.status(200).json(claudeData);
+    // 4. Lire le JSON renvoye par le modele, en tolerant les defauts
+    const brut = (claudeData.content || [])
+      .filter(b => b.type === "text").map(b => b.text).join("")
+      .replace(/```json|```/g, "").trim();
+
+    let parsedEdition = lireEdition(brut);
+    if (!parsedEdition) {
+      /* Le modele a repondu, mais son JSON est illisible meme apres reparation.
+         On le dit clairement plutot que de renvoyer la reponse brute, que
+         l'application ne sait pas afficher. */
+      return res.status(502).json({ error: "Le modele a repondu dans un format illisible. Retentez : relancer suffit en general." });
     }
+    let products = parsedEdition.produits || [];
 
     // 5. Images produits via Serper
     if (serperKey && products.length) {
