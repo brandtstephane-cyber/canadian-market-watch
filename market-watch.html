@@ -107,6 +107,9 @@ body { font-family: var(--font-b); background: var(--dark); color: var(--text); 
 .card-country { font-size: 11px; color: var(--text3); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
 .share-btn { font-size: 12px; color: var(--text3); background: none; border: none; cursor: pointer; font-family: var(--font-b); font-weight: 600; transition: color 0.15s; }
 .share-btn:hover { color: var(--text); }
+.fav-btn { font-size: 17px; line-height: 1; background: none; border: none; cursor: pointer; padding: 0 6px; opacity: .45; transition: opacity .15s, transform .15s; }
+.fav-btn:hover { opacity: .9; transform: scale(1.15); }
+.fav-btn.on { opacity: 1; }
 
 /* HISTORY */
 .hist-wrap { padding: 1.25rem; max-width: 720px; margin: 0 auto; }
@@ -164,6 +167,7 @@ body { font-family: var(--font-b); background: var(--dark); color: var(--text); 
 
 <div class="tabs">
   <button class="tab active" data-tab="journal" onclick="switchTab('journal')">📰 Journal</button>
+  <button class="tab" data-tab="favoris" onclick="switchTab('favoris')">⭐ Favoris</button>
   <button class="tab" data-tab="history" onclick="switchTab('history')">🗂 Historique</button>
 </div>
 
@@ -208,6 +212,14 @@ body { font-family: var(--font-b); background: var(--dark); color: var(--text); 
 </div>
 
 <!-- HISTORY -->
+<!-- FAVORIS -->
+<div class="view" id="view-favoris">
+  <div class="hist-wrap">
+    <div class="hist-title">Vos favoris</div>
+    <div id="favList"><div class="hist-empty">Aucun favori. Touchez le cœur sur un produit pour le garder ici.</div></div>
+  </div>
+</div>
+
 <div class="view" id="view-history">
   <div class="hist-wrap">
     <div class="hist-title">Éditions précédentes</div>
@@ -276,6 +288,7 @@ const saved = localStorage.getItem("mw_last");
 if (saved) try { renderEdition(JSON.parse(saved)); } catch(e){}
 const sc = document.getElementById("s-count");
 if (sc) sc.value = localStorage.getItem("mw_count") || "15";
+chargerFavoris();
 
 // Filtres
 document.querySelectorAll(".fchip").forEach(b => b.addEventListener("click", () => {
@@ -322,7 +335,7 @@ Réponds UNIQUEMENT avec JSON valide sans backticks :
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: "claude-sonnet-4-5",
+        model: "claude-sonnet-5-5",
         max_tokens: 4000,
         messages: [{ role: "user", content: prompt }],
         custom_sources: getSources()
@@ -377,7 +390,13 @@ function renderCards() {
   if (!list.length) { el.innerHTML=""; document.getElementById("journalEmpty").style.display="block"; return; }
   document.getElementById("journalEmpty").style.display = "none";
 
-  el.innerHTML = list.map((p, i) => {
+  el.innerHTML = list.map((p, i) => carteProduit(p, i, "journal")).join("");
+}
+
+/* Une seule fabrique de carte, utilisee par le Journal et par les Favoris :
+   le coeur doit se comporter pareil des deux cotes. */
+function carteProduit(p, i, vue) {
+  {
     const cat = (p.categorie||"épicerie").toLowerCase();
     const catClass = cat === "épicerie" ? "epicerie" : cat;
     const bg = CAT_BG[cat] || CAT_BG["épicerie"];
@@ -398,13 +417,77 @@ function renderCards() {
         <div class="card-desc">${p.description||""}</div>
         <div class="card-why">${p.interet||""}</div>
         <div class="card-footer">
+          <button class="fav-btn${estFavori(p) ? " on" : ""}" data-fav="${i}" data-vue="${vue}" title="Garder en favori">${estFavori(p) ? "❤️" : "🤍"}</button>
           <span class="card-country">${p.pays||""}${p.source ? " · <span style='color:var(--gold);font-size:10px;text-transform:none'>" + p.source + "</span>" : ""}</span>
           <button class="share-btn" onclick="shareProduct('${(p.titre||"").replace(/'/g,"\\'")}','${(p.description||"").replace(/'/g,"\\'").substring(0,100)}')">↗ Partager</button>
         </div>
       </div>
     </div>`;
-  }).join("");
+  }
 }
+
+/* ───── Favoris ─────
+   Gardes dans Firebase pour qu ils suivent d un appareil a l autre. */
+let favoris = [];
+const cleFav = p => (p?.titre || "").trim().toLowerCase();
+function estFavori(p) { return favoris.some(f => cleFav(f) === cleFav(p)); }
+
+async function chargerFavoris() {
+  try {
+    const r = await fetch("/api/favoris");
+    if (!r.ok) return;
+    favoris = (await r.json()).favoris || [];
+    rafraichirCoeurs();
+  } catch {}
+}
+
+async function basculerFavori(p) {
+  const retrait = estFavori(p);
+  // On met a jour l ecran tout de suite ; le serveur suit.
+  favoris = retrait ? favoris.filter(f => cleFav(f) !== cleFav(p)) : [{ ...p }, ...favoris];
+  rafraichirCoeurs();
+  showToast(retrait ? "Retiré des favoris" : "⭐ Ajouté aux favoris");
+  try {
+    const r = await fetch("/api/favoris", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: retrait ? "retirer" : "ajouter", produit: p })
+    });
+    if (!r.ok) throw new Error();
+    favoris = (await r.json()).favoris || favoris;
+  } catch {
+    showToast("⚠️ Favori gardé sur cet appareil seulement");
+  }
+  rafraichirCoeurs();
+}
+
+function rafraichirCoeurs() {
+  renderCards();
+  if (document.getElementById("view-favoris")?.classList.contains("active")) renderFavoris();
+}
+
+function renderFavoris() {
+  const el = document.getElementById("favList");
+  if (!el) return;
+  if (!favoris.length) {
+    el.innerHTML = '<div class="hist-empty">Aucun favori. Touchez le cœur sur un produit pour le garder ici.</div>';
+    return;
+  }
+  el.innerHTML = favoris.map((p, i) => carteProduit(p, i, "favoris")).join("");
+}
+
+/* Un seul ecouteur pour toute la page : les cartes sont redessinees sans
+   cesse, poser un gestionnaire sur chaque bouton serait fragile. */
+document.addEventListener("click", (ev) => {
+  const btn = ev.target.closest?.(".fav-btn");
+  if (!btn) return;
+  ev.preventDefault();
+  const i = parseInt(btn.dataset.fav, 10);
+  const vue = btn.dataset.vue;
+  const source = vue === "favoris" ? favoris : (currentCat === "all" ? allProducts : allProducts.filter(p => (p.categorie||"").toLowerCase() === currentCat));
+  const p = source[i];
+  if (p) basculerFavori(p);
+});
 
 function shareProduct(titre, desc) {
   const text = `🍁 ${titre}\n${desc}\n\nVia Canadian American Market`;
@@ -416,6 +499,7 @@ function switchTab(name) {
   document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.tab===name));
   document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
   document.getElementById("view-"+name)?.classList.add("active");
+  if (name === "favoris") renderFavoris();
   if (name === "history") renderHistory();
   if (name === "settings") renderSources();
 }
