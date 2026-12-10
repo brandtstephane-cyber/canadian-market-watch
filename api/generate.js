@@ -165,7 +165,7 @@ Réponds UNIQUEMENT avec du JSON valide, sans backticks :
        d'extraits tronques, ne peut rien verifier, et renvoie une liste vide
        plutot que d'inventer des produits. L'outil de recherche doit etre
        active dans la console Anthropic du compte. */
-    const outils = [{ type: "web_search_20250305", name: "web_search", max_uses: 8 }];
+    const outils = [{ type: "web_search_20250305", name: "web_search", max_uses: 3 }];
     const messages = [{ role: "user", content: prompt }];
 
     let claudeData = null;
@@ -175,7 +175,7 @@ Réponds UNIQUEMENT avec du JSON valide, sans backticks :
       const claudeRes = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-api-key": anthropicKey, "anthropic-version": "2023-06-01" },
-        body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 8000, tools: outils, messages })
+        body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 6000, tools: outils, messages })
       });
 
       if (!claudeRes.ok) return res.status(claudeRes.status).json(await claudeRes.json().catch(() => ({})));
