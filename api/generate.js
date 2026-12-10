@@ -91,51 +91,70 @@ const SOURCES = [
 ];
 
 // ── Handler principal ──────────────────────
-/* Le modele ecrit parfois un JSON legerement casse : virgule en trop,
-   guillemet oublie dans une description, caractere de controle. Plutot que de
-   tout perdre, on repare ce qui se repare, puis on recupere les produits un par
-   un en ignorant ceux qui restent illisibles. */
-function lireEdition(brut) {
-  const debut = brut.indexOf("{"), fin = brut.lastIndexOf("}");
-  if (debut === -1 || fin === -1) return null;
-  const bloc = brut.substring(debut, fin + 1);
-
-  try { return JSON.parse(bloc); } catch {}
-
-  const nettoye = bloc
-    .replace(/[\u0000-\u001f]+/g, " ")   // caracteres de controle
-    .replace(/,\s*([}\]])/g, "$1");       // virgule avant une fermeture
-  try { return JSON.parse(nettoye); } catch {}
-
-  // Dernier recours : extraire les objets du tableau "produits" un par un.
-  const i = nettoye.indexOf('"produits"');
-  if (i === -1) return null;
-  const crochet = nettoye.indexOf("[", i);
-  if (crochet === -1) return null;
-
-  const produits = [];
-  let profondeur = 0, depart = -1, dansTexte = false, echappe = false;
-  for (let k = crochet; k < nettoye.length; k++) {
-    const c = nettoye[k];
+/* Avec la recherche web, le modele ecrit souvent du texte avant son JSON.
+   On ne peut donc pas prendre betement de la premiere accolade a la derniere :
+   on cherche, en partant de la fin, le dernier bloc { } equilibre qui contient
+   bien une liste de produits. Si ce bloc est legerement casse (virgule en trop,
+   guillemet oublie), on le repare ; en dernier recours on recupere les produits
+   un par un et on ignore ceux qui restent illisibles. */
+function blocEquilibre(txt, depart) {
+  let profondeur = 0, dansTexte = false, echappe = false;
+  for (let k = depart; k < txt.length; k++) {
+    const c = txt[k];
     if (dansTexte) {
       if (echappe) echappe = false;
       else if (c === "\\") echappe = true;
       else if (c === '"') dansTexte = false;
       continue;
     }
-    if (c === '"') { dansTexte = true; continue; }
-    if (c === "{") { if (profondeur === 0) depart = k; profondeur++; continue; }
-    if (c === "}") {
-      profondeur--;
-      if (profondeur === 0 && depart !== -1) {
-        try { produits.push(JSON.parse(nettoye.substring(depart, k + 1))); } catch {}
-        depart = -1;
-      }
+    if (c === '"') dansTexte = true;
+    else if (c === "{") profondeur++;
+    else if (c === "}") { profondeur--; if (profondeur === 0) return txt.substring(depart, k + 1); }
+  }
+  return null;
+}
+
+function reparer(bloc) {
+  return bloc
+    .replace(/[\u0000-\u001f]+/g, " ")   // caracteres de controle
+    .replace(/,\s*([}\]])/g, "$1");       // virgule avant une fermeture
+}
+
+function produitsUnParUn(bloc) {
+  const i = bloc.indexOf('"produits"');
+  if (i === -1) return null;
+  const crochet = bloc.indexOf("[", i);
+  if (crochet === -1) return null;
+  const produits = [];
+  let k = crochet + 1;
+  while (k < bloc.length) {
+    if (bloc[k] === "]") break;
+    if (bloc[k] === "{") {
+      const obj = blocEquilibre(bloc, k);
+      if (!obj) break;
+      try { produits.push(JSON.parse(obj)); } catch { try { produits.push(JSON.parse(reparer(obj))); } catch {} }
+      k += obj.length;
       continue;
     }
-    if (c === "]" && profondeur === 0) break;
+    k++;
   }
   return produits.length ? { produits } : null;
+}
+
+function lireEdition(brut) {
+  const departs = [];
+  for (let k = 0; k < brut.length; k++) if (brut[k] === "{") departs.push(k);
+
+  // Du dernier au premier : le JSON final est en fin de reponse.
+  for (let n = departs.length - 1; n >= 0; n--) {
+    const bloc = blocEquilibre(brut, departs[n]);
+    if (!bloc || bloc.indexOf('"produits"') === -1) continue;
+    try { const o = JSON.parse(bloc); if (o && o.produits) return o; } catch {}
+    try { const o = JSON.parse(reparer(bloc)); if (o && o.produits) return o; } catch {}
+    const partiel = produitsUnParUn(reparer(bloc));
+    if (partiel) return partiel;
+  }
+  return null;
 }
 
 export default async function handler(req, res) {
@@ -242,7 +261,7 @@ Réponds UNIQUEMENT avec du JSON valide, sans backticks. Dans les textes, n empl
       /* Le modele a repondu, mais son JSON est illisible meme apres reparation.
          On le dit clairement plutot que de renvoyer la reponse brute, que
          l'application ne sait pas afficher. */
-      return res.status(502).json({ error: "Le modele a repondu dans un format illisible. Retentez : relancer suffit en general." });
+      return res.status(502).json({ error: "Le modele a repondu dans un format illisible. Retentez : relancer suffit en general.", debut_reponse: brut.slice(0, 300), longueur: brut.length });
     }
     let products = parsedEdition.produits || [];
 
