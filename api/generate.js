@@ -216,7 +216,7 @@ export default async function handler(req, res) {
 
 ${webContext ? `Actualités récentes (2025-2026) :\n${webContext}\n\n` : ""}${sinceText}
 
-Identifie le maximum de produits lancés en 2026 UNIQUEMENT (vise 25 à 40 produits répartis équitablement entre boissons, snacks, épicerie et tendances) pour Canadian American Market — épicerie fine à Vevey et Genève Eaux-Vives, Suisse.
+Identifie des produits lancés en 2026 UNIQUEMENT : vise 6 à 10 produits, repartis entre boissons, snacks, epicerie et tendances. Pas davantage : chaque produit doit etre verifie, et une liste courte et sure vaut mieux qu une longue liste douteuse pour Canadian American Market — épicerie fine à Vevey et Genève Eaux-Vives, Suisse.
 
 RÈGLES STRICTES — RESPECTE-LES ABSOLUMENT :
 - Inclus UNIQUEMENT des produits réels dont tu peux confirmer le lancement en 2026
@@ -228,7 +228,7 @@ RÈGLES STRICTES — RESPECTE-LES ABSOLUMENT :
 - Chaque produit doit être trouvable en ligne avec son vrai nom de marque
 
 Réponds UNIQUEMENT avec du JSON valide, sans backticks. Dans les textes, n emploie ni guillemets doubles ni retours a la ligne :
-{"edition":"${today}","produits":[{"titre":"Nom","marque":"Marque","pays":"Canada ou USA","categorie":"boissons","date_lancement":"mois 2026","description":"2-3 phrases en français","interet":"1 phrase pour Genève/Vevey","source":"nom site"}]}`;
+{"edition":"${today}","produits":[{"titre":"Nom","marque":"Marque","pays":"Canada ou USA","categorie":"boissons","date_lancement":"mois 2026","description":"1 a 2 phrases courtes en français","interet":"1 phrase courte pour Genève/Vevey","source":"nom site"}]}`;
 
     /* Le modele cherche lui-meme sur le web. Sans cela il ne dispose que
        d'extraits tronques, ne peut rien verifier, et renvoie une liste vide
@@ -244,7 +244,7 @@ Réponds UNIQUEMENT avec du JSON valide, sans backticks. Dans les textes, n empl
       const claudeRes = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-api-key": anthropicKey, "anthropic-version": "2023-06-01" },
-        body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 10000, tools: outils, messages })
+        body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 6000, tools: outils, messages })
       });
 
       if (!claudeRes.ok) return res.status(claudeRes.status).json(await claudeRes.json().catch(() => ({})));
