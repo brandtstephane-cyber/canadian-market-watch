@@ -154,7 +154,10 @@ function lireEdition(brut) {
     const partiel = produitsUnParUn(reparer(bloc));
     if (partiel) return partiel;
   }
-  return null;
+  /* Aucun bloc equilibre : la reponse a ete coupee avant la fin (budget de
+     texte atteint). On recupere alors les produits complets et on abandonne
+     celui qui etait en cours d ecriture. */
+  return produitsUnParUn(reparer(brut));
 }
 
 export default async function handler(req, res) {
@@ -241,7 +244,7 @@ Réponds UNIQUEMENT avec du JSON valide, sans backticks. Dans les textes, n empl
       const claudeRes = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-api-key": anthropicKey, "anthropic-version": "2023-06-01" },
-        body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 6000, tools: outils, messages })
+        body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 10000, tools: outils, messages })
       });
 
       if (!claudeRes.ok) return res.status(claudeRes.status).json(await claudeRes.json().catch(() => ({})));
