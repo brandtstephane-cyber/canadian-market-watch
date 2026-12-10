@@ -163,7 +163,7 @@ Réponds UNIQUEMENT avec du JSON valide, sans backticks :
     const claudeRes = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-api-key": anthropicKey, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: "claude-sonnet-4-5", max_tokens: 4000, messages: [{ role: "user", content: prompt }] })
+      body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 4000, messages: [{ role: "user", content: prompt }] })
     });
 
     if (!claudeRes.ok) return res.status(claudeRes.status).json(await claudeRes.json().catch(() => ({})));
