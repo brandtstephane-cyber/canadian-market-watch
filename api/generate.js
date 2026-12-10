@@ -153,22 +153,37 @@ RÈGLES STRICTES — RESPECTE-LES ABSOLUMENT :
 - Inclus UNIQUEMENT des produits réels dont tu peux confirmer le lancement en 2026
 - N'invente JAMAIS un produit, une marque ou une date — si tu n'es pas certain, exclus-le
 - Rejette tout produit lancé avant janvier 2026
-- Rejette les anciens produits, reformulations mineures, ou extensions de gammes existantes
+- Rejette les anciens produits et les simples reformulations ; une extension de gamme est acceptee si elle est nouvelle et verifiable
+- Utilise l outil de recherche web pour verifier chaque produit avant de le retenir
 - Il vaut mieux retourner 5 vrais produits que 20 inventés
 - Chaque produit doit être trouvable en ligne avec son vrai nom de marque
 
 Réponds UNIQUEMENT avec du JSON valide, sans backticks :
 {"edition":"${today}","produits":[{"titre":"Nom","marque":"Marque","pays":"Canada ou USA","categorie":"boissons","date_lancement":"mois 2026","description":"2-3 phrases en français","interet":"1 phrase pour Genève/Vevey","source":"nom site"}]}`;
 
-    const claudeRes = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-api-key": anthropicKey, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 4000, messages: [{ role: "user", content: prompt }] })
-    });
+    /* Le modele cherche lui-meme sur le web. Sans cela il ne dispose que
+       d'extraits tronques, ne peut rien verifier, et renvoie une liste vide
+       plutot que d'inventer des produits. L'outil de recherche doit etre
+       active dans la console Anthropic du compte. */
+    const outils = [{ type: "web_search_20250305", name: "web_search", max_uses: 8 }];
+    const messages = [{ role: "user", content: prompt }];
 
-    if (!claudeRes.ok) return res.status(claudeRes.status).json(await claudeRes.json().catch(() => ({})));
+    let claudeData = null;
+    /* La recherche tourne cote serveur et peut demander une reprise
+       (stop_reason "pause_turn") : on relance jusqu'a trois fois. */
+    for (let tour = 0; tour < 3; tour++) {
+      const claudeRes = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-api-key": anthropicKey, "anthropic-version": "2023-06-01" },
+        body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 8000, tools: outils, messages })
+      });
 
-    const claudeData = await claudeRes.json();
+      if (!claudeRes.ok) return res.status(claudeRes.status).json(await claudeRes.json().catch(() => ({})));
+
+      claudeData = await claudeRes.json();
+      if (claudeData.stop_reason !== "pause_turn") break;
+      messages.push({ role: "assistant", content: claudeData.content });
+    }
 
     // 4. Parser le JSON retourné par Claude
     let parsedEdition = {}, products = [];
